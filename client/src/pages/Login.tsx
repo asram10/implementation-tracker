@@ -34,7 +34,7 @@ export function LoginPage() {
         <div className="flex items-center gap-3">
           <img src="/favicon.svg" alt="" className="h-10 w-10" />
           <div>
-            <h1 className="text-lg font-semibold text-slate-900">Implementation Tracker</h1>
+            <h1 className="text-lg font-semibold text-slate-900">BP App - Implementation Tracker</h1>
             <p className="text-xs text-slate-500">PapyrusBP / Papyrus360 customers</p>
           </div>
         </div>

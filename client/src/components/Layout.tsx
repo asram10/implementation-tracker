@@ -69,9 +69,9 @@ export function Layout() {
         <Link to="/" className="mb-6 flex items-center gap-2 px-2 text-white">
           <img src="/favicon.svg" alt="" className="h-8 w-8" />
           <span className="text-sm font-semibold leading-tight">
-            Implementation
+            BP App
             <br />
-            Tracker
+            Implementation Tracker
           </span>
         </Link>
         <nav className="flex flex-col gap-1" aria-label="Main">
@@ -99,7 +99,7 @@ export function Layout() {
           <button className="rounded p-2 text-slate-700 hover:bg-slate-100 lg:hidden" aria-label="Open menu" onClick={() => setMobileOpen(true)}>
             <Menu className="h-5 w-5" />
           </button>
-          <span className="font-semibold text-brand-700 lg:hidden">Implementation Tracker</span>
+          <span className="truncate font-semibold text-brand-700 lg:hidden">BP App - Implementation Tracker</span>
           <div className="flex-1" />
           <NotificationBell />
           <DM.Root>
