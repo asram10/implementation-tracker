@@ -1,0 +1,459 @@
+// Customer Implementation Status Tracker - database schema
+// Dates that are calendar days (no time) use @db.Date and are handled as IST calendar dates.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  VIEWER
+  EDITOR
+  ADMIN
+}
+
+// How a stage behaves for RAG and progress calculations.
+enum StageKind {
+  ACTIVE // normal pipeline stage (Discussion, Approval Confirmed, Implementation Started, admin-added ones)
+  COMPLETED // terminal success -> RAG "Done"
+  ON_HOLD // side status -> RAG "Amber", needs reason + restart date
+  DROPPED // side status -> RAG "Closed", needs reason
+}
+
+// Customer date fields that stages can refer to.
+enum DateField {
+  discussionStarted
+  approvalPlanned
+  approvalActual
+  implStartPlanned
+  implStartActual
+  completionPlanned
+  completionActual
+}
+
+enum ModuleStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  UAT
+  LIVE
+}
+
+enum TaskStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  BLOCKED
+  DONE
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IssueType {
+  ISSUE
+  BLOCKER
+  RISK
+}
+
+enum IssueStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum Rag {
+  GREEN
+  AMBER
+  RED
+  DONE
+  CLOSED
+}
+
+enum DocumentKind {
+  FILE
+  LINK
+}
+
+model User {
+  id                  Int       @id @default(autoincrement())
+  name                String
+  username            String    @unique
+  email               String?   @unique
+  passwordHash        String
+  role                Role      @default(VIEWER)
+  active              Boolean   @default(true)
+  mustChangePassword  Boolean   @default(true)
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  tokenVersion        Int       @default(0) // bump to invalidate sessions
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  ownedCustomers   Customer[]          @relation("InternalOwner")
+  salesCustomers   Customer[]          @relation("SalesOwner")
+  actionCustomers  Customer[]          @relation("ActionOwner")
+  memberships      CustomerMember[]
+  follows          CustomerFollower[]
+  stageChanges     StageHistory[]
+  tasks            Task[]              @relation("TaskOwner")
+  issuesRaised     Issue[]             @relation("IssueRaisedBy")
+  issuesOwned      Issue[]             @relation("IssueOwner")
+  statusUpdates    StatusUpdate[]
+  documents        Document[]
+  comments         Comment[]
+  notifications    Notification[]
+  auditLogs        AuditLog[]
+  savedFilters     SavedFilter[]
+  importJobs       ImportJob[]
+}
+
+model Stage {
+  id               Int        @id @default(autoincrement())
+  name             String     @unique
+  kind             StageKind  @default(ACTIVE)
+  sortOrder        Int
+  progressPercent  Int
+  entryCriteria    String     @default("")
+  exitCriteria     String     @default("")
+  // Date compared with today for RAG (e.g. Discussion -> approvalPlanned).
+  targetDateField  DateField?
+  // Date used for "days in stage" (e.g. Discussion -> discussionStarted).
+  daysFromField    DateField?
+  // Date set by the stage-change dialog when entering this stage (e.g. Approval Confirmed -> approvalActual).
+  entryDateField   DateField?
+  // Date that must be present before a customer may enter this stage.
+  requiredDateField DateField?
+  // Admin may bypass requiredDateField with a reason.
+  adminCanOverride Boolean    @default(false)
+  color            String     @default("#64748b")
+  active           Boolean    @default(true)
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  customers   Customer[]
+  fromHistory StageHistory[] @relation("FromStage")
+  toHistory   StageHistory[] @relation("ToStage")
+}
+
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model Module {
+  id        Int              @id @default(autoincrement())
+  name      String           @unique
+  sortOrder Int              @default(0)
+  active    Boolean          @default(true)
+  aliases   ModuleAlias[]
+  customers CustomerModule[]
+}
+
+model ModuleAlias {
+  id       Int    @id @default(autoincrement())
+  alias    String @unique // stored lower-case
+  moduleId Int
+  module   Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+}
+
+model Customer {
+  id        Int     @id @default(autoincrement())
+  code      String  @unique
+  name      String
+  logoPath  String?
+  segment   String?
+
+  dealValue Decimal?  @db.Decimal(14, 2)
+  currency  String    @default("INR")
+  poNumber  String?
+  poDate    DateTime? @db.Date
+
+  internalOwnerId Int?
+  internalOwner   User? @relation("InternalOwner", fields: [internalOwnerId], references: [id])
+  salesOwnerId    Int?
+  salesOwner      User? @relation("SalesOwner", fields: [salesOwnerId], references: [id])
+
+  stageId Int
+  stage   Stage @relation(fields: [stageId], references: [id])
+
+  discussionStarted DateTime? @db.Date
+  approvalPlanned   DateTime? @db.Date
+  approvalActual    DateTime? @db.Date
+  implStartPlanned  DateTime? @db.Date
+  implStartActual   DateTime? @db.Date
+  completionPlanned DateTime? @db.Date
+  completionActual  DateTime? @db.Date
+
+  nextAction        String?
+  nextActionOwnerId Int?
+  nextActionOwner   User?     @relation("ActionOwner", fields: [nextActionOwnerId], references: [id])
+  nextActionOwnerText String? // free-text owner when no app user matches (e.g. a customer-side person)
+  nextActionDue     DateTime? @db.Date
+
+  remarks String?
+
+  progressOverride       Int?
+  progressOverrideReason String?
+
+  onHoldReason  String?
+  restartDate   DateTime? @db.Date
+  droppedReason String?
+
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  locations     CustomerLocation[]
+  contacts      CustomerContact[]
+  members       CustomerMember[]
+  followers     CustomerFollower[]
+  modules       CustomerModule[]
+  stageHistory  StageHistory[]
+  tasks         Task[]
+  issues        Issue[]
+  statusUpdates StatusUpdate[]
+  documents     Document[]
+  comments      Comment[]
+
+  @@index([stageId])
+  @@index([deletedAt])
+}
+
+model CustomerLocation {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  plantName  String?
+  city       String
+  state      String?
+}
+
+model CustomerContact {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  name       String
+  role       String?
+  phone      String?
+  email      String?
+  isSponsor  Boolean  @default(false)
+  isPrimary  Boolean  @default(false)
+}
+
+model CustomerMember {
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  userId     Int
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleLabel  String?
+
+  @@id([customerId, userId])
+}
+
+model CustomerFollower {
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  userId     Int
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([customerId, userId])
+}
+
+model CustomerModule {
+  customerId Int
+  customer   Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  moduleId   Int
+  module     Module       @relation(fields: [moduleId], references: [id])
+  status     ModuleStatus @default(NOT_STARTED)
+  notes      String?
+  updatedAt  DateTime     @updatedAt
+
+  @@id([customerId, moduleId])
+}
+
+// Append-only. Never updated or deleted by the application.
+model StageHistory {
+  id           Int       @id @default(autoincrement())
+  customerId   Int
+  customer     Customer  @relation(fields: [customerId], references: [id])
+  fromStageId  Int?
+  fromStage    Stage?    @relation("FromStage", fields: [fromStageId], references: [id])
+  toStageId    Int
+  toStage      Stage     @relation("ToStage", fields: [toStageId], references: [id])
+  changeDate   DateTime  @db.Date
+  note         String
+  reason       String? // backward move / on hold / dropped / admin override reason
+  isBackward   Boolean   @default(false)
+  isOverride   Boolean   @default(false)
+  changedById  Int?
+  changedBy    User?     @relation(fields: [changedById], references: [id])
+  changedByText String? // imported history: original "Updated by" when no user matched
+  createdAt    DateTime  @default(now())
+
+  @@index([customerId])
+}
+
+model Task {
+  id          Int        @id @default(autoincrement())
+  customerId  Int
+  customer    Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  phase       String? // stage or sub-phase label
+  isMilestone Boolean    @default(false)
+  ownerId     Int?
+  owner       User?      @relation("TaskOwner", fields: [ownerId], references: [id])
+  startDate   DateTime?  @db.Date
+  dueDate     DateTime?  @db.Date
+  status      TaskStatus @default(NOT_STARTED)
+  priority    Priority   @default(MEDIUM)
+  dependsOnId Int?
+  dependsOn   Task?      @relation("TaskDependency", fields: [dependsOnId], references: [id], onDelete: SetNull)
+  dependents  Task[]     @relation("TaskDependency")
+  deletedAt   DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([customerId])
+}
+
+model Issue {
+  id              Int         @id @default(autoincrement())
+  customerId      Int
+  customer        Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  type            IssueType   @default(ISSUE)
+  title           String
+  description     String?
+  severity        Priority    @default(MEDIUM)
+  raisedById      Int?
+  raisedBy        User?       @relation("IssueRaisedBy", fields: [raisedById], references: [id])
+  ownerId         Int?
+  owner           User?       @relation("IssueOwner", fields: [ownerId], references: [id])
+  dueDate         DateTime?   @db.Date
+  status          IssueStatus @default(OPEN)
+  resolutionNotes String?
+  deletedAt       DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@index([customerId])
+}
+
+model StatusUpdate {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  updateDate DateTime @db.Date
+  summary    String
+  rag        Rag
+  nextSteps  String?
+  authorId   Int
+  author     User     @relation(fields: [authorId], references: [id])
+  deletedAt  DateTime?
+  createdAt  DateTime @default(now())
+
+  @@index([customerId])
+}
+
+model Document {
+  id           Int          @id @default(autoincrement())
+  customerId   Int
+  customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  kind         DocumentKind
+  category     String // BRD, Implementation Plan, MOM, Sign-off, Deployment Architecture, Other
+  title        String
+  url          String?
+  filePath     String?
+  originalName String?
+  mimeType     String?
+  sizeBytes    Int?
+  uploadedById Int
+  uploadedBy   User         @relation(fields: [uploadedById], references: [id])
+  deletedAt    DateTime?
+  createdAt    DateTime     @default(now())
+
+  @@index([customerId])
+}
+
+model Comment {
+  id         Int       @id @default(autoincrement())
+  customerId Int
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  parentId   Int?
+  parent     Comment?  @relation("CommentThread", fields: [parentId], references: [id])
+  replies    Comment[] @relation("CommentThread")
+  authorId   Int
+  author     User      @relation(fields: [authorId], references: [id])
+  body       String
+  deletedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([customerId])
+}
+
+model Notification {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type       String // STAGE_CHANGE, ACTION_OVERDUE, ACTION_DUE_SOON, MENTION
+  title      String
+  body       String?
+  customerId Int?
+  link       String?
+  dedupeKey  String? // prevents duplicate reminders
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, readAt])
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  userId     Int?
+  user       User?    @relation(fields: [userId], references: [id])
+  entityType String
+  entityId   String
+  customerId Int?
+  action     String // CREATE, UPDATE, DELETE, RESTORE, STAGE_CHANGE, LOGIN, ...
+  field      String?
+  oldValue   String?
+  newValue   String?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([customerId])
+  @@index([createdAt])
+}
+
+model SavedFilter {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  query     Json // { filters, sort, columns }
+  createdAt DateTime @default(now())
+}
+
+model ImportJob {
+  id          Int       @id @default(autoincrement())
+  userId      Int
+  user        User      @relation(fields: [userId], references: [id])
+  fileName    String
+  status      String // PREVIEW, COMPLETED, CANCELLED, FAILED
+  preview     Json // parsed rows + validation, mapping choices
+  result      Json? // { created, updated, skipped, errors[] }
+  createdAt   DateTime  @default(now())
+  completedAt DateTime?
+}

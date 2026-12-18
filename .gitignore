@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+uploads/
+backups/
+*.log
+.pg-superuser-password.txt
+deploy/certs/*.pem
+deploy/certs/*.key
+deploy/certs/*.crt
+coverage/
+uploads-test/

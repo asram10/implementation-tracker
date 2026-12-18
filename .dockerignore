@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+uploads
+uploads-test
+backups
+*.log
+.git
+.pg-superuser-password.txt
+deploy/certs

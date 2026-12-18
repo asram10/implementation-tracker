@@ -1,0 +1,54 @@
+# Customer Implementation Tracker: app + PostgreSQL + Nginx (HTTPS).
+# 1. cp .env.example .env and fill in the secrets
+# 2. ./deploy/make-cert.sh tracker.company.local   (or copy your internal CA cert to deploy/certs)
+# 3. docker compose up -d --build
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: implementation_tracker
+      POSTGRES_USER: tracker_app
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tracker_app -d implementation_tracker"]
+      interval: 10s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://tracker_app:${DB_PASSWORD}@db:5432/implementation_tracker
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-Admin@12345}
+      SEED_SAMPLE_DATA: ${SEED_SAMPLE_DATA:-false}
+      UPLOAD_DIR: /data/uploads
+      COOKIE_SECURE: "true"
+      SESSION_HOURS: ${SESSION_HOURS:-12}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+    volumes:
+      - uploads:/data/uploads
+    expose:
+      - "4000"
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/certs:/etc/nginx/certs:ro
+
+volumes:
+  pgdata:
+  uploads:
