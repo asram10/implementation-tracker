@@ -156,13 +156,13 @@ export function DashboardPage() {
             </Card>
           </div>
 
-          <Card title="Needs attention" actions={<span className="text-xs text-slate-500">All Red and Amber customers</span>} bodyClassName="p-0">
+          <Card title="Needs attention" actions={<span className="text-xs text-slate-500">{q.data.needsAttention.length} Red and Amber customers · scroll inside the box</span>} bodyClassName="p-0">
             {q.data.needsAttention.length === 0 ? (
               <p className="px-4 py-6 text-center text-sm text-slate-500">Nothing needs attention. 🎉</p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[720px]">
-                  <thead>
+              <div className="attention-scroll max-h-[420px] overflow-auto" tabIndex={0} role="region" aria-label="Customers needing attention">
+                <table className="w-full min-w-[900px]">
+                  <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#e2e8f0]">
                     <tr>
                       <Th>Customer</Th>
                       <Th>Status</Th>
@@ -185,7 +185,7 @@ export function DashboardPage() {
                         <Td>
                           <RagBadge rag={c.rag} />
                         </Td>
-                        <Td className="text-xs text-slate-600">{c.ragReasons.join('; ')}</Td>
+                        <Td className="min-w-[220px] text-xs text-slate-600">{c.ragReasons.join('; ')}</Td>
                         <Td>
                           {c.nextAction ?? '—'}
                           {c.nextActionOwner && <span className="block text-xs text-slate-500">{c.nextActionOwner}</span>}
@@ -211,10 +211,10 @@ export function DashboardPage() {
               return (
                 <>
                   <ChartCard title="Customers by stage" rows={byStage} valueLabel="Customers">
-                    <SimpleBarChart data={byStage} unit="customers" />
+                    <SimpleBarChart data={byStage} unit="customers" horizontal />
                   </ChartCard>
                   <ChartCard title="Average days spent per stage" rows={spent} valueLabel="Days" empty={spent.every((s) => s.value === null)}>
-                    <SimpleBarChart data={spent} unit="days" />
+                    <SimpleBarChart data={spent} unit="days" horizontal />
                   </ChartCard>
                   <ChartCard title="Completions by month" rows={months} valueLabel="Completed">
                     <SimpleBarChart data={months} unit="completed" />
